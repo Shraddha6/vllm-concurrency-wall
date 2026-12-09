@@ -26,9 +26,7 @@ This repo is a hands-on lab in LLM inference capacity. I serve a small model wit
 | Model | `Qwen/Qwen2.5-0.5B-Instruct` (FP16) |
 | Server | `--max-model-len 2048 --gpu-memory-utilization 0.25` |
 
-`--gpu-memory-utilization 0.25` is set on purpose. At the default of 0.9, a 0.5B model on 24 GB has a KV pool of about 1.5 M tokens, far more than this workload could ever fill. Shrinking the pool makes the concurrency limit reachable in a lab.
-
-For a 0.5B model, sampling is a negligible share of each step, so the results are not materially affected. The proper fix is to pin `nvidia-cuda-nvcc` to the same minor version as the rest of the CUDA stack and clear `~/.cache/flashinfer`.
+`--gpu-memory-utilization 0.25` is set on purpose. At the default of 0.9, a 0.5B model on 24 GB has a KV pool of about 1.5 M tokens, far more than this workload could ever fill. Shrinking the pool makes the concurrency limit reachable.
 
 ---
 
@@ -96,7 +94,7 @@ contiguous reservation: 326,816 / 2,048 ≈ 159 requests
 paged allocation:       326,816 /   640 ≈ 510 requests   (≈ 3.2× more)
 ```
 
-**Lesson: contiguous KV reservation kills concurrency.**
+**contiguous KV reservation kills concurrency.**
 
 ---
 
@@ -148,7 +146,6 @@ Each run is 200 requests × (512 in + 128 out). `--request-rate` is the **averag
 | `bench serve` random 512/128 | rate 8 (peak 64 concurrent) | TTFT p50 **17 ms** / p99 5,552 ms · ITL p50 3.9 / p99 10.6 ms · **1,005** out tok/s | KV usage not captured* · preemptions 0 · prefix hits **96.9%**† |
 | `bench serve` random 512/128 | rate inf (200 concurrent) | TTFT p50 **7,076 ms** / p99 7,096 ms · ITL p50 11.4 / p99 25.4 ms · **2,987** out tok/s (peak **16,359**) | est. peak KV need ≤ **39%** · preemptions 0 · prefix hits **96.9%**† |
 
-\* See data-quality note B. † See data-quality note A.
 
 ### Full benchmark summaries
 
@@ -227,8 +224,6 @@ A rough estimate is that prefilling 200 × 512 tokens on a 0.5B model should tak
 | **TTFT p95 SLO breach** | `histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket[5m]))) > 2` | What users feel first; captured this trace's real failure (7 s) |
 | **KV pool near full** | `vllm:kv_cache_usage_perc > 0.9` for 5m | Early warning before the KV limit: next comes preemption and recompute |
 | **Preemptions occurring** | `rate(vllm:num_preemptions_total[5m]) > 0` | Proof of KV thrash: wasted compute and latency spikes; the clearest sign of a KV limit |
-
-Also worth dashboarding: ITL p95 (decode health) and prefix-cache hit rate (a sudden drop means prefill cost jumps).
 
 ---
 
